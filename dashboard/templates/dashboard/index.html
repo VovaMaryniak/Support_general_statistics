@@ -67,7 +67,7 @@
       <tr><th>Час</th><th>Телефон</th><th>Клієнт</th><th>Менеджер</th></tr>
       {% for it in s.without_card %}
       <tr><td>{{ it.created_at|date:"d.m H:i" }}</td><td>{{ it.customer_phone }}</td>
-          <td>{{ it.customer_name|default:"" }}{% if it.customer_org %}<br><span class="muted">{{ it.customer_org }}</span>{% endif %}</td>
+          <td>{{ it.customer_name }}{% if it.customer_name and it.customer_org %}<br>{% endif %}{% if it.customer_org %}<span class="muted">{{ it.customer_org }}</span>{% endif %}</td>
           <td>{{ it.manager }}</td></tr>
       {% empty %}<tr><td colspan="4" class="muted">Усі картки заповнені</td></tr>{% endfor %}
     </table></div>
