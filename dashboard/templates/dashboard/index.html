@@ -1,0 +1,128 @@
+{% extends "dashboard/base.html" %}
+{% load static %}
+{% block content %}
+<form class="filters card" method="get">
+  <label>З <input type="date" name="date_from" value="{{ f.date_from|date:'Y-m-d' }}"></label>
+  <label>По <input type="date" name="date_to" value="{{ f.date_to|date:'Y-m-d' }}"></label>
+  <label>Джерело
+    <select name="source"><option value="">Усі</option>
+      {% for v, l in opts.sources %}<option value="{{ v }}" {% if f.source == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    </select></label>
+  <label>Канал
+    <select name="channel"><option value="">Усі</option>
+      {% for c in opts.channels %}<option {% if f.channel == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
+    </select></label>
+  <label>Менеджер
+    <select name="manager"><option value="">Усі</option>
+      {% for m in opts.managers %}<option {% if f.manager == m %}selected{% endif %}>{{ m }}</option>{% endfor %}
+    </select></label>
+  <label>Категорія
+    <select name="category"><option value="">Усі</option>
+      <option value="none" {% if f.category == "none" %}selected{% endif %}>Без категорії</option>
+      {% for id, name in opts.categories %}<option value="{{ id }}" {% if f.category == id|stringformat:"s" %}selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select></label>
+  <button class="primary" type="submit">Показати</button>
+  <a class="btn" href="?">Поточний місяць</a>
+  <a class="btn" href="{% url 'dashboard:export' %}?{{ query }}">Експорт в Excel</a>
+</form>
+
+<div class="grid kpis">
+  <div class="card kpi"><div class="l">Звернень за період</div><div class="v">{{ s.total }}</div></div>
+  <div class="card kpi"><div class="l">Середньо на день</div><div class="v">{{ s.avg_per_day }}</div></div>
+  <div class="card kpi warn"><div class="l">Пропущені дзвінки</div><div class="v">{{ s.missed }}</div></div>
+  <div class="card kpi warn"><div class="l">Дзвінки без картки</div><div class="v">{{ s.without_card_count }}</div></div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <h2>Динаміка по днях</h2>
+  <div class="chart-box"><canvas id="daily"></canvas></div>
+</div>
+
+<div class="grid two">
+  <div class="card"><h2>За джерелом</h2><div class="chart-box"><canvas id="bySource"></canvas></div></div>
+  <div class="card"><h2>Топ категорій</h2><div class="chart-box"><canvas id="byCategory"></canvas></div></div>
+</div>
+
+<div class="grid two">
+  <div class="card"><h2>За каналом і чатом</h2>
+    <div class="scroll"><table>
+      <tr><th>Джерело</th><th>Канал</th><th>Чат / черга</th><th class="n">Звернень</th></tr>
+      {% for r in s.by_channel_chat %}
+      <tr><td>{{ r.source_label }}</td><td>{{ r.channel|default:"—" }}</td><td>{{ r.chat_id|default:"—" }}</td><td class="n">{{ r.n }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="muted">Немає даних за період</td></tr>{% endfor %}
+    </table></div>
+  </div>
+  <div class="card"><h2>За менеджером</h2>
+    <div class="scroll"><table>
+      <tr><th>Менеджер</th><th class="n">Звернень</th></tr>
+      {% for r in s.by_manager %}<tr><td>{{ r.manager|default:"—" }}</td><td class="n">{{ r.n }}</td></tr>
+      {% empty %}<tr><td colspan="2" class="muted">Немає даних</td></tr>{% endfor %}
+    </table></div>
+  </div>
+</div>
+
+<div class="grid two">
+  <div class="card"><h2>Дзвінки без заповненої картки <span class="muted">(останні 20)</span></h2>
+    <div class="scroll"><table>
+      <tr><th>Час</th><th>Телефон</th><th>Клієнт</th><th>Менеджер</th></tr>
+      {% for it in s.without_card %}
+      <tr><td>{{ it.created_at|date:"d.m H:i" }}</td><td>{{ it.customer_phone }}</td>
+          <td>{{ it.customer_name|default:"" }}{% if it.customer_org %}<br><span class="muted">{{ it.customer_org }}</span>{% endif %}</td>
+          <td>{{ it.manager }}</td></tr>
+      {% empty %}<tr><td colspan="4" class="muted">Усі картки заповнені</td></tr>{% endfor %}
+    </table></div>
+  </div>
+  <div class="card"><h2>По місяцях</h2>
+    <table>
+      <tr><th>Місяць</th><th class="n">Звернень</th></tr>
+      {% for r in s.monthly %}<tr><td>{{ r.month|date:"F Y" }}</td><td class="n">{{ r.n }}</td></tr>
+      {% empty %}<tr><td colspan="2" class="muted">Немає даних</td></tr>{% endfor %}
+    </table>
+  </div>
+</div>
+
+<div class="card sync">
+  <strong>Остання синхронізація:</strong>
+  {% for name, log in last_syncs %}
+    <span>{{ name }}:
+      {% if log %}{{ log.started_at|date:"d.m.Y H:i" }} —
+        {% if log.status == "error" %}<span class="err" title="{{ log.error }}">помилка</span>
+        {% else %}{{ log.get_status_display|lower }} (+{{ log.created_count }}){% endif %}
+      {% else %}ще не запускалась{% endif %}
+    </span>
+  {% endfor %}
+</div>
+{{ chart_data|json_script:"chart-data" }}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'dashboard/chart.umd.min.js' %}"></script>
+<script>
+const D = JSON.parse(document.getElementById("chart-data").textContent);
+const palette = ["#2563eb", "#16a34a", "#9333ea", "#0891b2", "#ea580c", "#db2777", "#65a30d"];
+const common = { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } };
+
+new Chart(document.getElementById("daily"), {
+  type: "bar",
+  data: {
+    labels: D.daily.labels.map(d => d.slice(8, 10) + "." + d.slice(5, 7)),
+    datasets: [
+      ...D.daily.series.map((s, i) => ({ label: s.label, data: s.data, backgroundColor: palette[i % palette.length], stack: "a" })),
+      { type: "line", label: "Пропущені дзвінки", data: D.missed_daily, borderColor: "#b45309", backgroundColor: "#b45309", pointRadius: 2, tension: 0.2 },
+    ],
+  },
+  options: { ...common, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } } },
+});
+
+function bars(id, rows, color, horizontal) {
+  new Chart(document.getElementById(id), {
+    type: "bar",
+    data: { labels: rows.map(r => r.label), datasets: [{ data: rows.map(r => r.n), backgroundColor: color }] },
+    options: { ...common, indexAxis: horizontal ? "y" : "x", plugins: { legend: { display: false } },
+               scales: { x: { beginAtZero: true, ticks: { precision: 0 } }, y: { beginAtZero: true, ticks: { precision: 0 } } } },
+  });
+}
+bars("bySource", D.by_source, palette, false);
+bars("byCategory", D.by_category, "#2563eb", true);
+</script>
+{% endblock %}
